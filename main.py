@@ -19,9 +19,6 @@ from models import (
     TodoCreate, TodoUpdate, Todo
 )
 
-# =============================================
-# Загружаем переменные окружения
-# =============================================
 load_dotenv()
 
 MODE = os.getenv("MODE", "DEV")
@@ -31,14 +28,9 @@ SECRET_KEY = os.getenv("SECRET_KEY", "supersecretkey")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
-# Проверка корректности MODE
 if MODE not in ["DEV", "PROD"]:
     raise ValueError(f"Недопустимое значение MODE: {MODE}. Допустимые значения: DEV, PROD")
 
-# =============================================
-# Инициализация FastAPI
-# =============================================
-# Отключаем стандартную документацию для кастомизации (Задание 6.3)
 app = FastAPI(
     title="FastAPI Control Work",
     description="API с JWT-аутентификацией, RBAC и CRUD операциями",
@@ -48,30 +40,19 @@ app = FastAPI(
     openapi_url=None
 )
 
-# =============================================
-# Задание 6.5: Rate Limiter
-# =============================================
 limiter = Limiter(key_func=get_remote_address)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Схемы авторизации
-security_basic = HTTPBasic()  # Для защиты документации
-security_bearer = HTTPBearer()  # Для JWT (простой Bearer токен)
+security_basic = HTTPBasic() 
+security_bearer = HTTPBearer()  
 
-
-# =============================================
-# Событие запуска приложения
-# =============================================
 @app.on_event("startup")
 def startup_event():
     """Инициализация базы данных при запуске."""
     init_db()
 
 
-# =============================================
-# Задание 6.3: Защита/Отключение документации
-# =============================================
 
 def docs_auth(credentials: HTTPBasicCredentials):
     """Проверка учетных данных для доступа к документации."""
@@ -104,9 +85,6 @@ def get_open_api_endpoint(request: Request, credentials: HTTPBasicCredentials = 
     return get_openapi(title="FastAPI App", version="1.0.0", routes=app.routes)
 
 
-# =============================================
-# Задание 6.2, 6.4, 6.5: Вспомогательные функции
-# =============================================
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Проверка пароля против хеша."""
@@ -157,17 +135,12 @@ def get_current_user(token_data: HTTPBearer = Depends(security_bearer)) -> dict:
     except jwt.InvalidTokenError:
         raise credentials_exception
 
-    # Проверяем, существует ли пользователь в БД
     user = get_user_from_db(username)
     if user is None:
         raise credentials_exception
 
     return {"username": username, "role": role, "id": user["id"]}
 
-
-# =============================================
-# Задание 7.1: RBAC (Role-Based Access Control)
-# =============================================
 
 class RoleChecker:
     """Зависимость для проверки роли пользователя."""
@@ -183,11 +156,6 @@ class RoleChecker:
             )
         return current_user
 
-
-# =============================================
-# Задание 6.5, 8.1: Регистрация пользователя
-# =============================================
-
 @app.post("/register", status_code=status.HTTP_201_CREATED, response_model=dict)
 @limiter.limit("1/minute")
 def register(request: Request, user: UserCreate):
@@ -202,17 +170,14 @@ def register(request: Request, user: UserCreate):
     try:
         cur = conn.cursor()
 
-        # Проверка существования пользователя
         cur.execute("SELECT id FROM users WHERE username = %s", (user.username,))
         existing_user = cur.fetchone()
 
         if existing_user:
             raise HTTPException(status_code=409, detail="User already exists")
 
-        # Хеширование пароля (Задание 6.2)
         hashed_password = get_password_hash(user.password)
 
-        # Вставка нового пользователя (Задание 8.1)
         cur.execute(
             "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
             (user.username, hashed_password, user.role)
@@ -221,11 +186,6 @@ def register(request: Request, user: UserCreate):
         return {"message": "New user created"}
     finally:
         conn.close()
-
-
-# =============================================
-# Задание 6.4, 6.5: Вход пользователя (JWT)
-# =============================================
 
 @app.post("/login", response_model=Token)
 @limiter.limit("5/minute")
@@ -240,15 +200,12 @@ def login(request: Request, user: UserLogin):
     try:
         cur = conn.cursor()
 
-        # Поиск пользователя в БД
         cur.execute("SELECT id, username, password, role FROM users WHERE username = %s", (user.username,))
         db_user = cur.fetchone()
 
-        # Пользователь не найден (Задание 6.5)
         if not db_user:
             raise HTTPException(status_code=404, detail="User not found")
-
-        # Защита от тайминг-атак (Задание 6.2, 6.5)
+            
         is_username_valid = secrets.compare_digest(user.username, db_user["username"])
         is_password_valid = verify_password(user.password, db_user["password"])
 
@@ -257,19 +214,13 @@ def login(request: Request, user: UserLogin):
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Authorization failed"
             )
-
-        # Генерация JWT токена (Задание 6.4)
+            
         access_token = create_access_token(
             data={"sub": db_user["username"], "role": db_user["role"]}
         )
         return {"access_token": access_token, "token_type": "bearer"}
     finally:
         conn.close()
-
-
-# =============================================
-# Задание 6.4: Защищенный ресурс
-# =============================================
 
 @app.get("/protected_resource")
 def protected_resource(current_user: dict = Depends(get_current_user)):
@@ -281,11 +232,6 @@ def protected_resource(current_user: dict = Depends(get_current_user)):
         "username": current_user["username"],
         "role": current_user["role"]
     }
-
-
-# =============================================
-# Задание 7.1, 8.2: CRUD для Todo с RBAC
-# =============================================
 
 @app.post("/todos", response_model=Todo, status_code=status.HTTP_201_CREATED)
 def create_todo(todo: TodoCreate, current_user: dict = Depends(RoleChecker(["admin", "user"]))):
@@ -339,7 +285,6 @@ def update_todo(todo_id: int, todo: TodoUpdate, current_user: dict = Depends(Rol
     try:
         cur = conn.cursor()
 
-        # Проверка существования задачи
         cur.execute("SELECT id FROM todos WHERE id = %s", (todo_id,))
         existing_todo = cur.fetchone()
         if not existing_todo:
@@ -376,11 +321,6 @@ def delete_todo(todo_id: int, current_user: dict = Depends(RoleChecker(["admin"]
         return {"message": "Todo deleted successfully"}
     finally:
         conn.close()
-
-
-# =============================================
-# Задание 7.1: Эндпоинты для демонстрации RBAC
-# =============================================
 
 @app.get("/admin/only", response_model=dict)
 def admin_only_endpoint(current_user: dict = Depends(RoleChecker(["admin"]))):
