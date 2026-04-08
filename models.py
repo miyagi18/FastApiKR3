@@ -1,11 +1,6 @@
 from pydantic import BaseModel, ConfigDict
 from typing import Optional
 
-
-# =============================================
-# Задание 6.2: Модели пользователей
-# =============================================
-
 class UserBase(BaseModel):
     """Базовая модель пользователя."""
     username: str
@@ -42,10 +37,6 @@ class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
 
-
-# =============================================
-# Задание 8.2: Модели Todo
-# =============================================
 
 class TodoBase(BaseModel):
     """Базовая модель задачи."""
